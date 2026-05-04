@@ -164,7 +164,8 @@ const UserFormModal: React.FC<{
     colleges: College[];
     onClose: () => void;
     onSave: (user: User) => void;
-}> = ({ user, currentUser, colleges, onClose, onSave }) => {
+    defaultRole?: Role;
+}> = ({ user, currentUser, colleges, onClose, onSave, defaultRole }) => {
     const isEditMode = !!user;
     const isPrincipal = currentUser?.role === Role.PRINCIPAL;
     
@@ -172,11 +173,12 @@ const UserFormModal: React.FC<{
         name: user?.name || '',
         pin: user?.pin || '',
         branch: user?.branch || 'EC',
-        role: user?.role || Role.STUDENT,
+        role: user?.role || defaultRole || Role.STUDENT,
         email: user?.email || '',
         parent_email: user?.parent_email || '',
         imageUrl: user?.imageUrl || '',
         referenceImageUrl: user?.referenceImageUrl || '',
+        password: user?.password || '',
         fatherName: user?.fatherName || '',
         aadharNumber: user?.aadharNumber || '',
         phoneNumber: user?.phoneNumber || '',
@@ -248,6 +250,7 @@ const UserFormModal: React.FC<{
             email_verified: user?.email_verified || false,
             parent_email_verified: user?.parent_email_verified || false,
             ...formData,
+            password: formData.password || user?.password || 'welcome123',
         } as User;
         onSave(userToSave);
     };
@@ -294,6 +297,10 @@ const UserFormModal: React.FC<{
                         <div>
                             <label className="block text-sm font-medium">PIN / Employee ID</label>
                             <input type="text" name="pin" required value={formData.pin} onChange={handleInputChange} placeholder="e.g., 23210-EC-001" className={inputClasses} />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium">Account Password</label>
+                            <input type="password" name="password" value={formData.password || ''} onChange={handleInputChange} placeholder="Default: welcome123" className={inputClasses} />
                         </div>
                     </div>
 
@@ -811,7 +818,7 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
     const [searchTerm, setSearchTerm] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
-    const [modalState, setModalState] = useState<{ type: 'form' | 'auth' | 'results' | 'detail' | null, user?: User | null, action?: string, isDelete?: boolean }>({ type: null });
+    const [modalState, setModalState] = useState<{ type: 'form' | 'auth' | 'results' | 'detail' | null, user?: User | null, action?: string, isDelete?: boolean, defaultRole?: Role }>({ type: null });
     
     const fetchUsers = () => getUsers().then(setAllUsers);
     const fetchColleges = () => getColleges().then(setColleges);
@@ -855,16 +862,14 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
             );
         }
 
-        const principal = displayableUsers.find(u => u.role === Role.PRINCIPAL);
-        
         const rawStudents = displayableUsers.filter(u => u.role === Role.STUDENT);
         const filteredStudents = selectedBatch === 'All' 
             ? rawStudents 
             : rawStudents.filter(s => s.pin.startsWith(selectedBatch));
 
         return {
-            faculty: [principal, ...displayableUsers.filter(u => u.role === Role.HOD || u.role === Role.FACULTY)].filter(Boolean) as User[],
-            staff: displayableUsers.filter(u => u.role === Role.STAFF),
+            faculty: displayableUsers.filter(u => u.role === Role.PRINCIPAL || u.role === Role.HOD),
+            staff: displayableUsers.filter(u => u.role === Role.FACULTY || u.role === Role.STAFF),
             students: filteredStudents
         };
     }, [allUsers, selectedBatch, selectedCollegeId, isPrincipal, authenticatedUser?.collegeId, searchTerm]);
@@ -872,7 +877,7 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
     const canManageFacultyOrStaff = (authenticatedUser?.role === Role.PRINCIPAL || authenticatedUser?.role === Role.SUPER_ADMIN) && !isBhanuAdmin;
     const canManageStudents = authenticatedUser?.role === Role.PRINCIPAL || authenticatedUser?.role === Role.FACULTY || authenticatedUser?.role === Role.HOD || authenticatedUser?.role === Role.SUPER_ADMIN;
 
-    const handleAction = (action: 'add' | 'edit' | 'delete' | 'results', userToManage: User | null, requiresAuth: boolean) => {
+    const handleAction = (action: 'add' | 'edit' | 'delete' | 'results', userToManage: User | null, requiresAuth: boolean, defaultRole?: Role) => {
         if (action === 'results' && userToManage) {
             setModalState({ type: 'results', user: userToManage });
             return;
@@ -880,14 +885,14 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
 
         if (requiresAuth && authenticatedUser?.role !== Role.SUPER_ADMIN) {
             const actionText = action === 'add' ? 'add a new user' : `${action} ${userToManage?.name}`;
-            setModalState({ type: 'auth', user: userToManage, action: actionText, isDelete: action === 'delete' });
+            setModalState({ type: 'auth', user: userToManage, action: actionText, isDelete: action === 'delete', defaultRole });
         } else {
              if (action === 'delete' && userToManage) {
                  if(window.confirm(`Are you sure you want to delete ${userToManage.name}? This action cannot be undone.`)) {
                     deleteUser(userToManage.id).then(fetchUsers);
                  }
              } else {
-                setModalState({ type: 'form', user: userToManage });
+                setModalState({ type: 'form', user: userToManage, defaultRole });
              }
         }
     };
@@ -913,13 +918,28 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
     };
 
     const handleSaveUser = async (userToSave: User) => {
-        if (userToSave.id.startsWith('new_')) {
-            await addUser(userToSave);
-        } else {
-            await updateUser(userToSave.id, userToSave);
+        try {
+            if (userToSave.id.startsWith('new_')) {
+                await addUser(userToSave);
+            } else {
+                await updateUser(userToSave.id, userToSave);
+            }
+            setModalState({ type: null });
+            fetchUsers();
+        } catch (error: any) {
+            console.error("Save User Error:", error);
+            if (error.code === '23505') {
+                if (error.message.includes('users_email_key')) {
+                    alert("Operation failed: This email address is already registered to another user.");
+                } else if (error.message.includes('users_pin_key')) {
+                    alert("Operation failed: This PIN / Employee ID is already registered.");
+                } else {
+                    alert(`Duplicate entry error: ${error.message}`);
+                }
+            } else {
+                alert(`Failed to save user records: ${error.message || 'Unknown error'}`);
+            }
         }
-        setModalState({ type: null });
-        fetchUsers();
     };
 
     const handleExportStudents = () => {
@@ -1051,7 +1071,7 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
                             users={faculty} 
                             colleges={colleges}
                             canManage={canManageFacultyOrStaff}
-                            onAdd={() => handleAction('add', null, true)}
+                            onAdd={() => handleAction('add', null, true, Role.HOD)}
                             onDetail={(user) => setModalState({ type: 'detail', user })}
                         />
                         
@@ -1060,7 +1080,7 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
                             users={staff} 
                             colleges={colleges}
                             canManage={canManageFacultyOrStaff}
-                            onAdd={() => handleAction('add', null, true)}
+                            onAdd={() => handleAction('add', null, true, Role.FACULTY)}
                             onDetail={(user) => setModalState({ type: 'detail', user })}
                         />
                     </>
@@ -1106,7 +1126,7 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
                             </button>
                             {canManageStudents && !isBhanuAdmin && (
                                 <button 
-                                    onClick={() => handleAction('add', null, false)} 
+                                    onClick={() => handleAction('add', null, false, Role.STUDENT)} 
                                     className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-xl font-bold hover:bg-primary-700 transition-all shadow-lg shadow-primary-600/20 text-sm"
                                 >
                                     <PlusIcon className="w-5 h-5" /> Add New
@@ -1207,6 +1227,7 @@ const ManageUsersPage: React.FC<{ user: User | null }> = ({ user: authenticatedU
                     colleges={colleges}
                     onClose={() => setModalState({ type: null })}
                     onSave={handleSaveUser}
+                    defaultRole={modalState.defaultRole}
                 />
             )}
 

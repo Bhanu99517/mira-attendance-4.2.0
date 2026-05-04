@@ -346,9 +346,15 @@ export const getUsers = async (role?: Role): Promise<User[]> => {
 };
 
 export const addUser = async (userData: Omit<User, 'id' | 'created_at' | 'updated_at'>): Promise<User> => {
+    // Ensure a default password is provided if missing to prevent database constraints errors
+    const finalUserData = {
+        ...userData,
+        password: userData.password || 'welcome123'
+    };
+    
     const { data, error } = await supabase
         .from('users')
-        .insert([unmapUserData(userData)])
+        .insert([unmapUserData(finalUserData)])
         .select()
         .single();
 
@@ -721,9 +727,9 @@ const unmapUserData = (user: Partial<User>) => {
         branch: user.branch,
         year: user.year,
         college_id: user.collegeId,
-        email: user.email,
+        email: user.email === '' ? null : user.email,
         email_verified: user.email_verified,
-        parent_email: user.parent_email,
+        parent_email: user.parent_email === '' ? null : user.parent_email,
         parent_email_verified: user.parent_email_verified,
         phone_number: user.phoneNumber,
         image_url: user.imageUrl,

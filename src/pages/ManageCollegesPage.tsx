@@ -85,9 +85,13 @@ const ManageCollegesPage: React.FC = () => {
             }
             setIsModalOpen(false);
             fetchData();
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error saving college:", error);
-            alert("Failed to save college. Please try again.");
+            if (error.code === '23505') {
+                alert("Operation failed: A college with this Code already exists.");
+            } else {
+                alert("Failed to save college. Please try again.");
+            }
         }
     };
 
@@ -142,9 +146,13 @@ const ManageCollegesPage: React.FC = () => {
             setNewPrincipalData({ name: '', pin: '', password: '' });
             setIsCreatePrincipalMode(false);
             fetchData();
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error creating principal:", error);
-            alert("Failed to create principal account.");
+            if (error.code === '23505') {
+                alert("Operation failed: This PIN / Employee ID is already registered to another user.");
+            } else {
+                alert(`Failed to create principal account: ${error.message || 'Unknown error'}`);
+            }
         }
     };
 
